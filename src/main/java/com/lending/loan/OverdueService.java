@@ -1,0 +1,13 @@
+package com.lending.loan;
+import com.lending.product.*; import com.lending.notification.LoanBusinessEvent; import org.springframework.context.ApplicationEventPublisher; import org.springframework.stereotype.Service; import org.springframework.transaction.annotation.Transactional; import java.math.*; import java.time.*; import java.util.*;
+@Service public class OverdueService {
+ private final LoanRepository loans; private final LoanProductRepository products; private final InstallmentRepository installments; private final ApplicationEventPublisher events;
+ public OverdueService(LoanRepository l,LoanProductRepository p,InstallmentRepository i,ApplicationEventPublisher events){loans=l;products=p;installments=i;this.events=events;}
+ @Transactional public int sweep(LocalDate asOf){int changed=0; for(Loan loan:loans.findByStatusIn(List.of(LoanStatus.OPEN,LoanStatus.OVERDUE))){LoanStatus previousStatus=loan.getStatus();LoanProduct product=products.findById(loan.getProductId()).orElse(null);if(product==null)continue;boolean overdue=false;
+  for(Installment in:installments.findByLoanIdOrderBySequenceNumber(loan.getId())){if(in.outstanding().signum()<=0||!in.getDueDate().isBefore(asOf))continue;overdue=true;long days=java.time.temporal.ChronoUnit.DAYS.between(in.getDueDate(),asOf);if(days>product.getDaysAfterDueBeforeFees()&&!in.isLateFeeApplied()){loan.setLateFees(loan.getLateFees().add(product.getLateFeeAmount()));in.setLateFeeApplied(true);}
+   int chargeDays=(int)Math.max(0,days-product.getDaysAfterDueBeforeFees());int newDays=Math.max(0,chargeDays-in.getDailyFeeDaysBilled());if(newDays>0&&product.getDailyFeeRate().signum()>0){BigDecimal fee=in.outstanding().multiply(product.getDailyFeeRate()).divide(new BigDecimal("100"),2,RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(newDays));loan.setDailyFees(loan.getDailyFees().add(fee));in.setDailyFeeDaysBilled(chargeDays);}in.setStatus(InstallmentStatus.OVERDUE);installments.save(in);
+  }
+  if(overdue){loan.setStatus(LoanStatus.OVERDUE);loan.refreshBalance();loans.save(loan);changed++;if(previousStatus!=LoanStatus.OVERDUE)events.publishEvent(new LoanBusinessEvent(this,loan.getCustomerId(),loan.getId(),loan.getProductId(),"LOAN_OVERDUE","Your loan has an overdue installment. Please make a repayment."));}
+  else if(previousStatus==LoanStatus.OPEN){for(Installment installment:installments.findByLoanIdOrderBySequenceNumber(loan.getId())){if(installment.outstanding().signum()>0&&installment.getDueDate().equals(asOf.plusDays(1))){events.publishEvent(new LoanBusinessEvent(this,loan.getCustomerId(),loan.getId(),loan.getProductId(),"DUE_DATE_REMINDER","A loan installment is due tomorrow."));break;}}}
+ }return changed;}
+}

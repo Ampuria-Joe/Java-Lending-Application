@@ -1,0 +1,3 @@
+package com.lending.product;
+import jakarta.validation.constraints.*; import java.math.BigDecimal;
+public record ProductRequest(@NotBlank String name,@NotNull @DecimalMin("0.01") BigDecimal minAmount,@NotNull @DecimalMin("0.01") BigDecimal maxAmount,@NotNull @DecimalMin("0.00") BigDecimal interestRate,@Min(1) int tenure,TenureType tenureType,FeeType serviceFeeType,@NotNull @DecimalMin("0.00") BigDecimal serviceFeeValue,@NotNull @DecimalMin("0.00") BigDecimal dailyFeeRate,@NotNull @DecimalMin("0.00") BigDecimal lateFeeAmount,@Min(0) int daysAfterDueBeforeFees,@Min(1) int maxInstallments, FeeApplicationTiming serviceFeeTiming, @Min(0) int cancellationGracePeriodDays) {}
